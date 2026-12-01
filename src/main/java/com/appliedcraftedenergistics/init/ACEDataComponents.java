@@ -7,6 +7,8 @@ import com.appliedcraftedenergistics.AppliedCraftedEnergistics;
 
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -39,6 +41,13 @@ public final class ACEDataComponents {
             .register("bus_pressure", () -> DataComponentType.<Integer>builder()
                     .persistent(com.mojang.serialization.Codec.INT)
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.VAR_INT)
+                    .build());
+
+    /** Per-slot pressure and transfer modes exported to an AE2 memory card. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<CompoundTag>> GAS_INTERFACE_SETTINGS =
+            COMPONENTS.register("gas_interface_settings", () -> DataComponentType.<CompoundTag>builder()
+                    .persistent(CompoundTag.CODEC)
+                    .networkSynchronized(ByteBufCodecs.COMPOUND_TAG)
                     .build());
 
     private ACEDataComponents() {

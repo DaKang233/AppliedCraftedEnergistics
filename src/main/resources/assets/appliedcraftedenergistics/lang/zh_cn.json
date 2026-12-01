@@ -1,6 +1,7 @@
 {
   "itemGroup.appliedcraftedenergistics": "应用机巧能源",
 
+  "appliedcraftedenergistics.gas_cell": "ME 气体存储元件",
   "item.appliedcraftedenergistics.gas_cell_1k": "1k ME 气体存储元件",
   "item.appliedcraftedenergistics.gas_cell_4k": "4k ME 气体存储元件",
   "item.appliedcraftedenergistics.gas_cell_16k": "16k ME 气体存储元件",
