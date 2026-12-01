@@ -56,7 +56,7 @@
 gradlew.bat build
 ```
 
-产物：`build/libs/appliedcraftedenergistics-1.21.1-neoforge-0.2.2.jar`。
+产物：`build/libs/appliedcraftedenergistics-1.21.1-neoforge-0.2.3.jar`。
 本地测试用的路径配置见 `env.example`（复制为 `.env` 后填写）。
 
 ## 许可证
