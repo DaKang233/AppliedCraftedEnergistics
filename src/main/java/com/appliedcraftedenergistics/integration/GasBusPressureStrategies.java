@@ -4,6 +4,7 @@
 package com.appliedcraftedenergistics.integration;
 
 import java.util.List;
+import java.util.function.LongSupplier;
 
 import appeng.api.behaviors.StackExportStrategy;
 import appeng.api.behaviors.StackImportStrategy;
@@ -31,6 +32,7 @@ import net.ty.createcraftedbeginning.api.gas.GasCapabilities;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
 import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
+import net.ty.createcraftedbeginning.api.gas.pressure.GasPressureBoundary;
 import net.ty.createcraftedbeginning.api.gas.pressure.GasPressureCompartment;
 
 import org.jetbrains.annotations.Nullable;
@@ -48,11 +50,11 @@ public final class GasBusPressureStrategies {
     }
 
     public static StackImportStrategy createImportStrategy(ServerLevel level, BlockPos fromPos, Direction fromSide) {
-        return new BusImportStrategy(level, fromPos, fromSide, targetPressurePa(level, fromPos, fromSide));
+        return new BusImportStrategy(level, fromPos, fromSide, () -> targetPressurePa(level, fromPos, fromSide));
     }
 
     public static StackExportStrategy createExportStrategy(ServerLevel level, BlockPos fromPos, Direction fromSide) {
-        return new BusExportStrategy(level, fromPos, fromSide, targetPressurePa(level, fromPos, fromSide));
+        return new BusExportStrategy(level, fromPos, fromSide, () -> targetPressurePa(level, fromPos, fromSide));
     }
 
     /** Target pressure from the bus's installed card, or 0 when there is no card. */
@@ -81,9 +83,9 @@ public final class GasBusPressureStrategies {
 
     private static final class BusImportStrategy implements StackImportStrategy {
         private final BlockCapabilityCache<GasHandler, Direction> cache;
-        private final long targetPressurePa;
+        private final LongSupplier targetPressurePa;
 
-        private BusImportStrategy(ServerLevel level, BlockPos fromPos, Direction fromSide, long targetPressurePa) {
+        private BusImportStrategy(ServerLevel level, BlockPos fromPos, Direction fromSide, LongSupplier targetPressurePa) {
             this.cache = BlockCapabilityCache.create(GasCapabilities.BLOCK, level, fromPos, fromSide);
             this.targetPressurePa = targetPressurePa;
         }
@@ -98,7 +100,7 @@ public final class GasBusPressureStrategies {
                 return false;
             }
 
-            var facade = new GasMachineExternalStorageFacade(wrap(adjacentHandler, targetPressurePa));
+            var facade = new GasMachineExternalStorageFacade(wrap(adjacentHandler, targetPressurePa.getAsLong()));
             long remainingTransferAmount = context.getOperationsRemaining()
                     * (long) GasKeyType.TYPE.getAmountPerOperation();
             var inv = context.getInternalStorage();
@@ -139,9 +141,9 @@ public final class GasBusPressureStrategies {
 
     private static final class BusExportStrategy implements StackExportStrategy {
         private final BlockCapabilityCache<GasHandler, Direction> cache;
-        private final long targetPressurePa;
+        private final LongSupplier targetPressurePa;
 
-        private BusExportStrategy(ServerLevel level, BlockPos fromPos, Direction fromSide, long targetPressurePa) {
+        private BusExportStrategy(ServerLevel level, BlockPos fromPos, Direction fromSide, LongSupplier targetPressurePa) {
             this.cache = BlockCapabilityCache.create(GasCapabilities.BLOCK, level, fromPos, fromSide);
             this.targetPressurePa = targetPressurePa;
         }
@@ -155,7 +157,7 @@ public final class GasBusPressureStrategies {
             if (adjacentHandler == null) {
                 return 0;
             }
-            var facade = new GasMachineExternalStorageFacade(wrap(adjacentHandler, targetPressurePa));
+            var facade = new GasMachineExternalStorageFacade(wrap(adjacentHandler, targetPressurePa.getAsLong()));
             var inv = context.getInternalStorage().getInventory();
             long extracted = StorageHelper.poweredExtraction(context.getEnergySource(), inv, what, amount,
                     context.getActionSource(), Actionable.SIMULATE);
@@ -182,14 +184,13 @@ public final class GasBusPressureStrategies {
             if (adjacentHandler == null) {
                 return 0;
             }
-            var facade = new GasMachineExternalStorageFacade(wrap(adjacentHandler, targetPressurePa));
+            var facade = new GasMachineExternalStorageFacade(wrap(adjacentHandler, targetPressurePa.getAsLong()));
             return facade.insert(what, amount, mode, IActionSource.empty());
         }
     }
 
     /**
-     * Wraps a CCB handler with target-pressure limits. Only handlers that know their own pressure
-     * (i.e. {@link GasStorageHandler}) can be limited; other handlers keep their normal behaviour.
+     * Caps storage tanks at the target pressure and supplies that pressure to pressure-driven machines.
      */
     private static final class PressureLimitedGasHandler implements GasHandler {
         private final GasHandler delegate;
@@ -217,8 +218,13 @@ public final class GasBusPressureStrategies {
 
         @Override
         public long fill(GasStack resource, GasAction action) {
-            if (!(delegate instanceof GasStorageHandler storage) || resource == null || resource.isEmpty()) {
+            if (resource == null || resource.isEmpty()) {
                 return delegate.fill(resource, action);
+            }
+            if (!(delegate instanceof GasStorageHandler storage)) {
+                return delegate instanceof GasPressureBoundary boundary
+                        ? boundary.fillFromPressure(resource, targetPressurePa, action)
+                        : delegate.fill(resource, action);
             }
             long remaining = resource.getAmount();
             long filled = 0;

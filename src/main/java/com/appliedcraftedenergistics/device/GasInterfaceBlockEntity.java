@@ -13,8 +13,11 @@ import appeng.api.storage.ISubMenuHost;
 import appeng.api.upgrades.IUpgradeInventory;
 import appeng.api.upgrades.IUpgradeableObject;
 import appeng.blockentity.grid.AENetworkedBlockEntity;
+import appeng.helpers.IConfigInvHost;
 import appeng.menu.ISubMenu;
 import appeng.menu.MenuOpener;
+import appeng.util.ConfigInventory;
+import appeng.util.SettingsFrom;
 
 import com.appliedcraftedenergistics.Config;
 import com.appliedcraftedenergistics.device.gasinterface.GasInterfaceLogic;
@@ -24,16 +27,19 @@ import com.appliedcraftedenergistics.device.gasinterface.GasSafetyValve;
 import com.appliedcraftedenergistics.init.ACEBlockEntities;
 import com.appliedcraftedenergistics.init.ACEBlocks;
 import com.appliedcraftedenergistics.init.ACEMenus;
+import com.appliedcraftedenergistics.init.ACEDataComponents;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The gas ME Interface: an AE2-interface-style machine with nine config slots (target amount + target
@@ -44,7 +50,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * {@link GasInterfaceStorageView}. This class is the block entity glue: node, ticking, NBT and drops.</p>
  */
 public class GasInterfaceBlockEntity extends AENetworkedBlockEntity
-        implements IUpgradeableObject, ISubMenuHost {
+        implements IUpgradeableObject, IConfigInvHost, ISubMenuHost {
 
     /** Upgrade slots: speed cards plus the slot-control and safety-valve cards. */
     public static final int UPGRADE_SLOTS = 6;
@@ -86,6 +92,11 @@ public class GasInterfaceBlockEntity extends AENetworkedBlockEntity
 
     public GasInterfaceSettings getSettings() {
         return logic.getSettings();
+    }
+
+    @Override
+    public ConfigInventory getConfig() {
+        return logic.getConfig();
     }
 
     /** Called whenever the upgrade inventory changes; re-applies modes stored on the control card. */
@@ -140,6 +151,30 @@ public class GasInterfaceBlockEntity extends AENetworkedBlockEntity
     // ---------------------------------------------------------------------------------------------
     // Persistence / drops
     // ---------------------------------------------------------------------------------------------
+
+    @Override
+    public void exportSettings(SettingsFrom mode, DataComponentMap.Builder builder, @Nullable Player player) {
+        super.exportSettings(mode, builder, player);
+        if (mode == SettingsFrom.MEMORY_CARD) {
+            var slots = new CompoundTag();
+            getSettings().write(slots);
+            builder.set(ACEDataComponents.GAS_INTERFACE_SETTINGS.get(), slots);
+        }
+    }
+
+    @Override
+    public void importSettings(SettingsFrom mode, DataComponentMap input, @Nullable Player player) {
+        super.importSettings(mode, input, player);
+        if (mode == SettingsFrom.MEMORY_CARD) {
+            var slots = input.get(ACEDataComponents.GAS_INTERFACE_SETTINGS.get());
+            if (slots != null) {
+                // Upgrade installation can restore modes from the card previously in the player's inventory.
+                getSettings().read(slots);
+                logic.saveModesToCard();
+                setChanged();
+            }
+        }
+    }
 
     @Override
     public void saveAdditional(CompoundTag data, HolderLookup.Provider registries) {

@@ -1,6 +1,7 @@
 {
   "itemGroup.appliedcraftedenergistics": "Applied Crafted Energistics",
 
+  "appliedcraftedenergistics.gas_cell": "ME Gas Storage Cells",
   "item.appliedcraftedenergistics.gas_cell_1k": "1k ME Gas Storage Cell",
   "item.appliedcraftedenergistics.gas_cell_4k": "4k ME Gas Storage Cell",
   "item.appliedcraftedenergistics.gas_cell_16k": "16k ME Gas Storage Cell",
