@@ -23,8 +23,16 @@
 | NeoForge | ≥ 21.1.251 |
 | AE2 | 19.2.x |
 | Create | 6.0.10.x |
-| Create: Crafted Beginning | 0.1.x |
+| Create: Crafted Beginning | 0.2.x（已验证 0.2.0） |
 | MEGA Cells（可选） | 4.11.x；1M-256M 气体元件配方前置 |
+
+从 ACE 0.2.4 起，气体接口和 P2P 使用 CCB 0.2 的管网接口。仍在使用 CCB 0.1.1 或 0.1.2 的整合包请保留 ACE 0.2.3。
+
+## 特斯拉涡轮机
+
+CCB 0.2.0 按每个喷嘴的实际压力和流量计算输出。ME 气体接口通过气密止回阀连接，箭头朝向喷嘴。输出总线可直接贴喷嘴安装，气体压力卡设定的压力是补气上限。
+
+使用高能灵质空气、8 个转子和 4 个同向喷嘴时，单路供气最高为 256 GU/t。四路 16 atm 供气实测均为 15 级（240 RPM），每刻将四个喷嘴补满至 16 atm 的对照组为 16 级（256 RPM）。[测试配置与完整数据](docs/CCB_020.md)
 
 ## 1M–256M 元件与 MEGA Cells
 
@@ -56,7 +64,8 @@
 gradlew.bat build
 ```
 
-产物：`build/libs/appliedcraftedenergistics-1.21.1-neoforge-0.2.3.jar`。
+构建产物位于 `build/libs/appliedcraftedenergistics-1.21.1-neoforge-0.2.4.jar`。
+使用 `gradlew.bat runGameTestServer` 单独运行气体管网和涡轮机测试。测试世界位于 `build/gameTest/`，测试代码和结构文件不会打入发布包。
 本地测试用的路径配置见 `env.example`（复制为 `.env` 后填写）。
 
 ## 许可证

@@ -191,7 +191,7 @@ public class GasSlotSettingsMenu extends AEBaseMenu implements ISubMenu {
                 GasSlotSettings.MAX_PRESSURE_ATM));
         this.pressureAtm = settings.getTargetPressureAtm();
         this.pressureExplicit = true;
-        host.setChanged();
+        host.onGasSettingsChanged();
         broadcastChanges();
     }
 
@@ -202,7 +202,7 @@ public class GasSlotSettingsMenu extends AEBaseMenu implements ISubMenu {
         var settings = host.getSettings().get(slotIndex);
         settings.setPressureExplicit(!settings.isPressureExplicit());
         this.pressureExplicit = settings.isPressureExplicit();
-        host.setChanged();
+        host.onGasSettingsChanged();
         broadcastChanges();
     }
 
@@ -215,7 +215,7 @@ public class GasSlotSettingsMenu extends AEBaseMenu implements ISubMenu {
         settings.setMode(modes[(settings.getMode().ordinal() + 1) % modes.length]);
         this.modeOrdinal = settings.getMode().ordinal();
         host.getLogic().saveModesToCard();
-        host.setChanged();
+        host.onGasSettingsChanged();
         broadcastChanges();
     }
 }

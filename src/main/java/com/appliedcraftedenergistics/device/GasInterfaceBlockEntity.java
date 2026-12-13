@@ -68,8 +68,9 @@ public class GasInterfaceBlockEntity extends AENetworkedBlockEntity
 
     public GasInterfaceBlockEntity(BlockPos pos, BlockState state) {
         super(ACEBlockEntities.ME_GAS_INTERFACE.get(), pos, state);
-        this.logic = new GasInterfaceLogic(ACEBlocks.ME_GAS_INTERFACE, this::setChanged, this::onUpgradesChanged);
-        this.gasView = new GasInterfaceStorageView(logic);
+        this.logic = new GasInterfaceLogic(ACEBlocks.ME_GAS_INTERFACE, this::onGasSettingsChanged,
+                this::onGasStorageChanged, this::onUpgradesChanged);
+        this.gasView = new GasInterfaceStorageView(this, logic);
 
         getMainNode()
                 .setIdlePowerUsage(Config.COMMON.interfaceIdlePower.get())
@@ -104,7 +105,21 @@ public class GasInterfaceBlockEntity extends AENetworkedBlockEntity
         if (logic != null) {
             logic.onUpgradesChanged();
         }
+        onGasSettingsChanged();
+    }
+
+    public void onGasSettingsChanged() {
         setChanged();
+        if (gasView != null) {
+            gasView.notifyPorts(true);
+        }
+    }
+
+    private void onGasStorageChanged() {
+        setChanged();
+        if (gasView != null) {
+            gasView.notifyPorts(false);
+        }
     }
 
     @Override
@@ -171,7 +186,7 @@ public class GasInterfaceBlockEntity extends AENetworkedBlockEntity
                 // Upgrade installation can restore modes from the card previously in the player's inventory.
                 getSettings().read(slots);
                 logic.saveModesToCard();
-                setChanged();
+                onGasSettingsChanged();
             }
         }
     }

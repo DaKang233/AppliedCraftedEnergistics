@@ -17,21 +17,23 @@ import com.appliedcraftedenergistics.gas.GasAmounts;
 import com.appliedcraftedenergistics.gas.GasKeyType;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.ty.createcraftedbeginning.api.gas.GasAction;
 import net.ty.createcraftedbeginning.api.gas.GasPressure;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
-import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
 import net.ty.createcraftedbeginning.api.gas.handler.GasTransferSnapshot;
 import net.ty.createcraftedbeginning.api.gas.pressure.GasPressureCompartment;
+import net.ty.createcraftedbeginning.gas.network.segment.SegmentGasNetworkRuntime;
+import net.ty.createcraftedbeginning.gas.storage.NetworkStorageSlots;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * A P2P tunnel that carries Create: Crafted Beginning gas.
  *
  * <h2>How it behaves physically</h2>
- * CCB's pipe solver only moves gas with an endpoint whose handler is a {@link GasStorageHandler}
+ * CCB's pipe solver discovers the tunnel through {@link NetworkStorageSlots}
  * with a compartment of {@code volume > 0}, so "just forward the stack" is not enough: each tunnel
  * presents a real (small) pressure vessel to its adjacent gas network.
  *
@@ -101,8 +103,20 @@ public class GasP2PTunnelPart extends P2PTunnelPart<GasP2PTunnelPart> {
 
     private void onBufferChanged() {
         BlockEntity be = getBlockEntity();
-        if (be != null && be.getLevel() != null && !be.getLevel().isClientSide()) {
+        if (be != null && be.getLevel() instanceof ServerLevel level && !be.isRemoved()) {
             be.setChanged();
+            SegmentGasNetworkRuntime.portStorageChanged(level, be.getBlockPos(), view);
+            // Every output is a local CCB port over this buffer, possibly in another dimension.
+            if (!isOutput() && getFrequency() != 0) {
+                getOutputStream().forEach(GasP2PTunnelPart::wakePort);
+            }
+        }
+    }
+
+    private void wakePort() {
+        BlockEntity be = getBlockEntity();
+        if (be != null && be.getLevel() instanceof ServerLevel level && !be.isRemoved()) {
+            SegmentGasNetworkRuntime.portStorageChanged(level, be.getBlockPos(), view);
         }
     }
 
@@ -126,6 +140,9 @@ public class GasP2PTunnelPart extends P2PTunnelPart<GasP2PTunnelPart> {
         BlockEntity be = getBlockEntity();
         if (be != null) {
             be.invalidateCapabilities();
+            if (be.getLevel() instanceof ServerLevel level && !be.isRemoved()) {
+                SegmentGasNetworkRuntime.connectionChanged(level, be.getBlockPos());
+            }
         }
     }
 
@@ -150,10 +167,24 @@ public class GasP2PTunnelPart extends P2PTunnelPart<GasP2PTunnelPart> {
     /**
      * Presents the tunnel's vessel to Create: Crafted Beginning.
      *
-     * <p>This class is both the {@link GasStorageHandler} and the {@link GasPressureCompartment} view:
+     * <p>This class is both the {@link NetworkStorageSlots} and the {@link GasPressureCompartment} view:
      * returning one object keeps the identity stable, which CCB groups endpoints by.</p>
      */
-    private final class TankView implements GasStorageHandler, GasPressureCompartment {
+    private final class TankView implements NetworkStorageSlots, GasPressureCompartment {
+        private Slot port;
+
+        @Override
+        public @Nullable Slot networkSlot(int index) {
+            BlockEntity owner = getBlockEntity();
+            if (index != 0 || owner == null || tank() == null) {
+                return null;
+            }
+            if (port == null || port.owner() != owner) {
+                port = new Slot(owner, this);
+            }
+            return port;
+        }
+
         @Nullable
         private GasBufferTank tank() {
             return storage();
@@ -262,7 +293,23 @@ public class GasP2PTunnelPart extends P2PTunnelPart<GasP2PTunnelPart> {
             if (!isOutput() || t == null || resource == null || resource.isEmpty()) {
                 return GasStack.EMPTY;
             }
+            if (!GasStack.isSameGasSameComponents(t.getContents(), resource)) {
+                return GasStack.EMPTY;
+            }
             return drain(resource.getAmount(), action);
+        }
+
+        @Override
+        public boolean supportsExactDrainRecovery() {
+            return isOutput() && tank() != null;
+        }
+
+        @Override
+        public long restoreDrainedGas(GasStack resource, GasAction action) {
+            // Ordinary fills at an output stay forbidden. CCB can return an unaccepted transfer
+            // to the same shared buffer without opening a reverse flow path.
+            GasBufferTank t = tank();
+            return isOutput() && t != null ? t.restoreDrainedGas(resource, action) : 0;
         }
 
         @Override
@@ -274,9 +321,9 @@ public class GasP2PTunnelPart extends P2PTunnelPart<GasP2PTunnelPart> {
             if (t == null) {
                 return new PredictedTransferLimits(0, 0);
             }
-            long stored = Math.clamp(storedAmount, 0, t.getMaxAmount());
-            long fillLimit = isOutput() ? 0 : Math.max(0, t.getMaxAmount() - stored);
-            return new PredictedTransferLimits(stored, fillLimit);
+            var limits = t.predictTransferLimits(gas, storedAmount);
+            return isOutput() ? new PredictedTransferLimits(limits.drainLimit(), 0)
+                    : new PredictedTransferLimits(0, limits.fillLimit());
         }
 
         @Override

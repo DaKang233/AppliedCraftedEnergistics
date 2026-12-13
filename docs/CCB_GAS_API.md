@@ -1,6 +1,8 @@
 # Create: Crafted Beginning — Gas API handbook
 
 Target: **createcraftedbeginning 0.1.1** (NeoForge 21.1.233, MC 1.21.1, Create 6.0.10)
+
+For ACE 0.2.4 and the new CCB 0.2 gas network, see [CCB 0.2.0 compatibility and tests](CCB_020.md).
 Audience: implementers of **Applied Crafted Energistics** (`com.appliedcraftedenergistics`).
 Companion file: `docs/CCB_GAS_EVIDENCE.md` (every claim here carries a `path:line` citation and `javap` proof there).
 

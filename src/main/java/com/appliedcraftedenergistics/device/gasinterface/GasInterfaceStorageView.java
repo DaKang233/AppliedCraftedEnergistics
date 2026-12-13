@@ -9,16 +9,15 @@ import appeng.api.stacks.GenericStack;
 import com.appliedcraftedenergistics.gas.GasAmounts;
 import com.appliedcraftedenergistics.gas.GasKey;
 import com.appliedcraftedenergistics.gas.GasStacks;
+import com.appliedcraftedenergistics.integration.CcbInterfaceStorage;
 
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.ty.createcraftedbeginning.api.gas.GasAction;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasTransferSnapshot;
-import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
 import net.ty.createcraftedbeginning.api.gas.pressure.GasPressureCompartment;
 
 import org.jetbrains.annotations.Nullable;
-
-import java.util.List;
 
 /**
  * The CCB-facing view of the gas ME Interface: nine cache slots presented as real CCB vessels.
@@ -29,11 +28,12 @@ import java.util.List;
  * inventory; this class only translates between AE2's {@link GenericStack} and CCB's {@link GasStack},
  * applies the per-slot mode gates and supplies the transaction snapshot CCB needs for rollback.</p>
  */
-public final class GasInterfaceStorageView implements GasStorageHandler {
+public final class GasInterfaceStorageView extends CcbInterfaceStorage {
     private final GasInterfaceLogic logic;
     private final SlotCompartment[] compartments;
 
-    public GasInterfaceStorageView(GasInterfaceLogic logic) {
+    public GasInterfaceStorageView(BlockEntity owner, GasInterfaceLogic logic) {
+        super(owner, logic.getStorage());
         this.logic = logic;
         this.compartments = new SlotCompartment[GasInterfaceLogic.SLOTS];
         for (int i = 0; i < compartments.length; i++) {
@@ -151,10 +151,6 @@ public final class GasInterfaceStorageView implements GasStorageHandler {
             this.slot = slot;
         }
 
-        private GasInterfaceLogic logic() {
-            return logic;
-        }
-
         @Override
         public Object getCompartmentIdentity() {
             return this;
@@ -197,6 +193,10 @@ public final class GasInterfaceStorageView implements GasStorageHandler {
             if (stack == null || stack.isEmpty()) {
                 return false;
             }
+            var stored = logic.getStorage().getKey(slot);
+            if (stored instanceof GasKey key && !key.getGasId().equals(stack.getGasType().getResourceLocation())) {
+                return false;
+            }
             var target = logic.getConfig().getStack(slot);
             if (target == null || !(target.what() instanceof GasKey targetKey)) {
                 return true; // unconfigured slots accept any gas (the network collects it)
@@ -220,7 +220,7 @@ public final class GasInterfaceStorageView implements GasStorageHandler {
 
         @Override
         public GasStack drain(GasStack resource, GasAction action) {
-            if (!isGasValid(resource)) {
+            if (resource == null || resource.isEmpty() || !GasStack.isSameGasSameComponents(getGasStack(), resource)) {
                 return GasStack.EMPTY;
             }
             return drain(resource.getAmount(), action);
@@ -243,12 +243,17 @@ public final class GasInterfaceStorageView implements GasStorageHandler {
 
         @Override
         public PredictedTransferLimits predictTransferLimits(GasStack gas, long storedAmount) {
-            if (gas == null || gas.isEmpty() || !isGasValid(gas)) {
+            if (gas == null || gas.isEmpty()) {
                 return new PredictedTransferLimits(0, 0);
             }
+            var held = getGasStack();
+            if (!held.isEmpty() && !GasStack.isSameGasSameComponents(held, gas)) {
+                return new PredictedTransferLimits(0, 0);
+            }
+            var mode = logic.getEffectiveMode(slot);
             long stored = Math.clamp(storedAmount, 0, getMaxAmount());
-            long drainLimit = logic.getEffectiveMode(slot).allowsDrain() ? stored : 0;
-            long fillLimit = logic.getEffectiveMode(slot).allowsFill()
+            long drainLimit = mode.allowsDrain() ? stored : 0;
+            long fillLimit = mode.allowsFill() && isGasValid(gas)
                     ? Math.max(0, getMaxAmount() - stored)
                     : 0;
             return new PredictedTransferLimits(drainLimit, fillLimit);

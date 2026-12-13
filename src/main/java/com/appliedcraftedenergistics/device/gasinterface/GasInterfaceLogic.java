@@ -54,12 +54,13 @@ public final class GasInterfaceLogic {
     private final IUpgradeInventory upgrades;
     private final GasInterfaceSettings settings = new GasInterfaceSettings();
 
-    public GasInterfaceLogic(ItemLike machineItem, Runnable inventoryListener, Runnable upgradeListener) {
+    public GasInterfaceLogic(ItemLike machineItem, Runnable configListener, Runnable inventoryListener,
+            Runnable upgradeListener) {
         this.config = ConfigInventory.configStacks(SLOTS)
                 .supportedType(GasKeyType.TYPE)
                 .slotFilter(key -> key instanceof GasKey)
                 .allowOverstacking(false)
-                .changeListener(inventoryListener)
+                .changeListener(configListener)
                 .build();
         this.storage = ConfigInventory.storage(SLOTS)
                 .supportedType(GasKeyType.TYPE)
@@ -200,10 +201,12 @@ public final class GasInterfaceLogic {
                 long keep = sameKey ? Math.min(current.amount(), targetAmount) : 0;
                 if (current.amount() > keep) {
                     long excess = current.amount() - keep;
-                    long extracted = storage.extract(slot, current.what(), excess, Actionable.MODULATE);
-                    if (extracted > 0) {
-                        StorageHelper.poweredInsert(energy, network, current.what(), extracted, source,
-                                Actionable.MODULATE);
+                    // The pipe already committed the gas to this cache. Keep anything the ME
+                    // network cannot take, including when it runs out of power or storage.
+                    long inserted = StorageHelper.poweredInsert(energy, network, current.what(), excess, source,
+                            Actionable.MODULATE);
+                    if (inserted > 0) {
+                        storage.extract(slot, current.what(), inserted, Actionable.MODULATE);
                     }
                 }
             }

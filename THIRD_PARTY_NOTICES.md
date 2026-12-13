@@ -1,7 +1,7 @@
 # Third-Party Notices — Applied Crafted Energistics (ACE)
 
 This mod is an addon for Applied Energistics 2 and interacts with Create: Crafted Beginning through its
-public API. It does **not** bundle any code or assets from those mods beyond the derived textures listed
+gas API and network classes. It does **not** bundle any code or assets from those mods beyond the derived textures listed
 below.
 
 ## Applied Energistics 2 (AE2)
@@ -39,8 +39,8 @@ Attribution to include whenever the textures are reused:
 ## Create: Crafted Beginning (CCB)
 
 - License: **MIT** — (c) 2026 ty.
-- ACE uses CCB's **public API** (`net.ty.createcraftedbeginning.api.*`) at runtime; CCB is a required
-  dependency and is not bundled with ACE.
+- ACE uses CCB's gas API and the 0.2 network implementation (`NetworkStorageSlots` and
+  `SegmentGasNetworkRuntime`). CCB is a required dependency installed separately from the ACE mod.
 - CCB's own repository contains a `THIRD_PARTY_NOTICES.md` for Create-derived structures; none of that
   code is redistributed in this mod.
 

@@ -11,8 +11,10 @@ import appeng.api.config.Actionable;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.GenericStack;
 import appeng.block.AEBaseEntityBlock;
+import appeng.block.networking.CableBusBlock;
 import appeng.blockentity.networking.CableBusBlockEntity;
 import appeng.helpers.InterfaceLogicHost;
+import appeng.hooks.ticking.TickHandler;
 
 import com.appliedcraftedenergistics.AppliedCraftedEnergistics;
 import com.appliedcraftedenergistics.gas.GasKey;
@@ -21,6 +23,7 @@ import com.appliedcraftedenergistics.gas.GasKeyType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -31,7 +34,6 @@ import net.ty.createcraftedbeginning.api.gas.GasCapabilities;
 import net.ty.createcraftedbeginning.api.gas.GasPressure;
 import net.ty.createcraftedbeginning.api.gas.GasStack;
 import net.ty.createcraftedbeginning.api.gas.handler.GasHandler;
-import net.ty.createcraftedbeginning.api.gas.handler.GasStorageHandler;
 import net.ty.createcraftedbeginning.api.gas.handler.GasTransferSnapshot;
 import net.ty.createcraftedbeginning.api.gas.pressure.GasPressureCompartment;
 
@@ -94,8 +96,9 @@ public final class AeInterfaceGasCompat {
             if (!(block instanceof AEBaseEntityBlock<?>)) {
                 continue;
             }
-            // Never double-register when another addon already claimed this block/capability pair.
-            if (event.isBlockRegistered(GasCapabilities.BLOCK, block)) {
+            // The cable bus already forwards gas P2P faces. Our provider only handles the remaining
+            // faces with an interface part, including addon subclasses.
+            if (!(block instanceof CableBusBlock) && event.isBlockRegistered(GasCapabilities.BLOCK, block)) {
                 continue;
             }
             event.registerBlock(GasCapabilities.BLOCK, AeInterfaceGasCompat::getGasHandler, block);
@@ -144,21 +147,38 @@ public final class AeInterfaceGasCompat {
         if (inventory == null || !inventory.isSupportedType(GasKeyType.TYPE)) {
             return null;
         }
-        return new InterfaceGasHandler(inventory);
+        return ((GasViewProvider) logic).ace$getGasView(blockEntity, inventory);
+    }
+
+    /** Implemented on each InterfaceLogic so block faces share a view and separate parts do not. */
+    public interface GasViewProvider {
+        GasHandler ace$getGasView(BlockEntity owner, GenericInternalInventory inventory);
     }
 
     /** The interface as one CCB vessel per AE slot; both fill and drain are allowed. */
-    static final class InterfaceGasHandler implements GasStorageHandler {
-        private final GenericInternalInventory inventory;
+    public static final class InterfaceGasHandler extends CcbInterfaceStorage {
         private final SlotCompartment[] compartments;
+        private boolean wakeQueued;
 
-        InterfaceGasHandler(GenericInternalInventory inventory) {
-            this.inventory = inventory;
+        public InterfaceGasHandler(BlockEntity owner, GenericInternalInventory inventory) {
+            super(owner, inventory);
             long volumeLiters = slotVolumeLiters(inventory);
             int slots = Math.max(0, inventory.size());
             this.compartments = new SlotCompartment[slots];
             for (int slot = 0; slot < slots; slot++) {
                 this.compartments[slot] = new SlotCompartment(inventory, slot, volumeLiters);
+            }
+        }
+
+        public void onStorageChanged() {
+            // A synchronous wake invalidates CCB's fixed-pressure route while the source is
+            // being drained. Let the transfer commit or roll back before reporting the change.
+            if (!wakeQueued && owner.getLevel() instanceof ServerLevel level) {
+                wakeQueued = true;
+                TickHandler.instance().addCallable(level, () -> {
+                    wakeQueued = false;
+                    notifyPorts(false);
+                });
             }
         }
 
@@ -245,26 +265,11 @@ public final class AeInterfaceGasCompat {
                 if (remaining <= 0) {
                     break;
                 }
-                GasStack simulated = compartment.drain(remaining, GasAction.SIMULATE);
-                if (simulated.isEmpty() || !GasStack.isSameGasSameComponents(simulated, resource)) {
-                    continue;
-                }
-                total += simulated.getAmount();
-                remaining -= simulated.getAmount();
+                var drained = compartment.drain(resource.copyWithAmount(remaining), action);
+                total += drained.getAmount();
+                remaining -= drained.getAmount();
             }
-            if (total <= 0) {
-                return GasStack.EMPTY;
-            }
-            if (action.execute()) {
-                long left = total;
-                for (SlotCompartment compartment : compartments) {
-                    if (left <= 0) {
-                        break;
-                    }
-                    left -= compartment.drain(left, GasAction.EXECUTE).getAmount();
-                }
-            }
-            return resource.copyWithAmount(total);
+            return total == 0 ? GasStack.EMPTY : resource.copyWithAmount(total);
         }
 
         @Override
@@ -374,8 +379,9 @@ public final class AeInterfaceGasCompat {
             if (stack == null || stack.isEmpty() || stack.getGasType().isEmpty()) {
                 return false;
             }
-            GasKey held = gasKey();
-            return held == null || held.getGasId().equals(stack.getGasType().getResourceLocation());
+            var key = GasKey.of(stack.getGasType());
+            var held = inventory.getKey(slot);
+            return (held == null || held.equals(key)) && inventory.isAllowedIn(slot, key);
         }
 
         @Override
@@ -438,8 +444,19 @@ public final class AeInterfaceGasCompat {
             if (resource == null || resource.isEmpty()) {
                 return 0;
             }
-            Actionable mode = action.execute() ? Actionable.MODULATE : Actionable.SIMULATE;
-            return inventory.insert(slot, GasKey.of(resource.getGasType()), resource.getAmount(), mode);
+            // A new filter can reject the gas that was already here. Restore the previous
+            // contents without applying the insertion filter to a rollback.
+            var key = GasKey.of(resource.getGasType());
+            var current = inventory.getStack(slot);
+            if (current != null && !current.what().equals(key)) {
+                return 0;
+            }
+            long stored = current == null ? 0 : current.amount();
+            long restored = Math.min(resource.getAmount(), Math.max(0, inventory.getMaxAmount(key) - stored));
+            if (restored > 0 && action.execute()) {
+                inventory.setStack(slot, new GenericStack(key, stored + restored));
+            }
+            return restored;
         }
 
         @Override
@@ -453,7 +470,7 @@ public final class AeInterfaceGasCompat {
             }
             long stored = Math.clamp(storedAmount, 0, capacity());
             long drainLimit = stored;
-            long fillLimit = Math.max(0, capacity() - stored);
+            long fillLimit = isGasValid(gas) ? Math.max(0, capacity() - stored) : 0;
             return new PredictedTransferLimits(drainLimit, fillLimit);
         }
 

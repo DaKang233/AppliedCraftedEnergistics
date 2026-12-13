@@ -198,7 +198,7 @@ public final class CcbGasGenericInventoryCompat {
             }
             GasAction action = mode == Actionable.MODULATE ? GasAction.EXECUTE : GasAction.SIMULATE;
             if (handler instanceof GasStorageHandler storage) {
-                var drained = storage.getPressureCompartment(slot).drain(amount, action);
+                var drained = storage.getPressureCompartment(slot).drain(gasKey.toGasStack(amount), action);
                 return drained.isEmpty() ? 0 : drained.getAmount();
             }
             var current = handler.getGasInTank(slot);

@@ -2,7 +2,7 @@
   "required": true,
   "package": "com.appliedcraftedenergistics.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["MemoryCardItemMixin"],
+  "mixins": ["InterfaceLogicMixin", "MemoryCardItemMixin"],
   "client": ["CellWorkbenchScreenMixin"],
   "injectors": {
     "defaultRequire": 1

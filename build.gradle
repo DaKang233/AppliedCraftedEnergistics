@@ -23,6 +23,14 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+// GameTests use the real mod and its runtime dependencies, but are never packaged in the mod jar.
+sourceSets {
+    gameTest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
 neoForge {
     version = project.neo_version
 
@@ -32,6 +40,16 @@ neoForge {
     }
 
     // accessTransformers = project.files('src/main/resources/META-INF/accesstransformer.cfg')
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        ace_gametest {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.gameTest)
+        }
+    }
 
     runs {
         client {
@@ -63,15 +81,19 @@ neoForge {
         }
 
         configureEach {
+            loadedMods = [project.neoForge.mods.getByName(project.mod_id)]
             gameDirectory = project.file('run')
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.DEBUG
         }
-    }
 
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
+        gameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gameTest
+            loadedMods = [project.neoForge.mods.ace_gametest]
+            gameDirectory = project.layout.buildDirectory.dir('gameTest')
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            logLevel = org.slf4j.event.Level.INFO
         }
     }
 }

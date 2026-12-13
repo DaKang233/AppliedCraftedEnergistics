@@ -3,7 +3,6 @@
 
 package com.appliedcraftedenergistics.integration;
 
-import java.util.List;
 import java.util.function.LongSupplier;
 
 import appeng.api.behaviors.StackExportStrategy;
@@ -257,7 +256,8 @@ public final class GasBusPressureStrategies {
                 if (limit <= 0) {
                     continue;
                 }
-                var drainedStack = compartment.drain(Math.min(limit, remaining), action);
+                // A CCB 0.2 port can expose several different gases. Match before executing a drain.
+                var drainedStack = compartment.drain(resource.copyWithAmount(Math.min(limit, remaining)), action);
                 if (!drainedStack.isEmpty() && GasStack.isSameGasSameComponents(drainedStack, resource)) {
                     drained += drainedStack.getAmount();
                     remaining -= drainedStack.getAmount();
@@ -280,7 +280,9 @@ public final class GasBusPressureStrategies {
                 if (limit <= 0) {
                     continue;
                 }
-                var drainedStack = compartment.drain(Math.min(limit, remaining), action);
+                long requested = Math.min(limit, remaining);
+                var drainedStack = sample.isEmpty() ? compartment.drain(requested, action)
+                        : compartment.drain(sample.copyWithAmount(requested), action);
                 if (!drainedStack.isEmpty()) {
                     if (sample.isEmpty()) {
                         sample = drainedStack;
